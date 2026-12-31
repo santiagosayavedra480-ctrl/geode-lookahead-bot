@@ -1,20 +1,53 @@
-cmake_minimum_required(VERSION 3.21)
-project(LookaheadAutopilot VERSION 0.1.0)
+name: Build Geode Mod
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, principal ]
 
-add_library(${PROJECT_NAME} SHARED
-    src/main.cpp
-    src/VisionScanner.cpp
-    src/AutopilotEngine.cpp
-)
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
 
-if (NOT DEFINED ENV{GEODE_SDK})
-    message(FATAL_ERROR "Define GEODE_SDK environment variable")
-endif()
+      - name: Setup GEODE_SDK
+        shell: pwsh
+        run: |
+          if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
+          $sdkDir = "$env:RUNNER_TEMP\geode-sdk"
+          if (-not (Test-Path $sdkDir)) {
+            git clone --depth 1 https://github.com/geode-sdk/geode.git $sdkDir
+          }
+          "GEODE_SDK=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $env:GEODE_SDK = $sdkDir
+          Write-Host "GEODE_SDK=$env:GEODE_SDK"
 
-add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
+      - name: Install Geode CLI
+        shell: pwsh
+        run: |
+          $headers = @{ "User-Agent" = "geode-ci" }
+          $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/geode-sdk/cli/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
+          if (-not $asset) { throw "No se encontro asset de Windows para Geode CLI" }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\geode-cli.zip"
+          $cliDir = "$env:RUNNER_TEMP\geode-cli"
+          Expand-Archive -Path "$env:RUNNER_TEMP\geode-cli.zip" -DestinationPath $cliDir -Force
+          $exe = Get-ChildItem -Path $cliDir -Recurse -Filter "geode.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No se encontro geode.exe" }
+          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Append
+          $env:PATH = "$($exe.Directory.FullName);$env:PATH"
 
-target_include_directories(${PROJECT_NAME} PRIVATE src)
-setup_geode_mod(${PROJECT_NAME})
+      - name: Build Windows
+        shell: pwsh
+        run: |
+          Write-Host "Usando GEODE_SDK=$env:GEODE_SDK"
+          geode build
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lookahead-autopilot-windows
+          path: |
+            build/*.geode
+            build/**/*.geode
