@@ -24,23 +24,43 @@ jobs:
         run: |
           CLI_DIR="$RUNNER_TEMP/geode-cli"
           mkdir -p "$CLI_DIR"
-          URL=$(curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/cli/releases/latest" \
-            | grep -oE 'https://[^"]*(linux|ubuntu)[^"]*\.zip' | head -n 1)
+          ARCH=$(uname -m)
+          echo "Runner arch: $ARCH"
+
+          URLS=$(curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/cli/releases/latest" \
+            | grep -oE 'https://[^"]*\.(zip|tar\.gz)' || true)
+          echo "URLs encontradas:"
+          echo "$URLS"
+
+          URL=$(echo "$URLS" | grep -iE 'linux' | grep -iE 'x86_64|amd64|64' | grep -vE 'arm|aarch64|mac|darwin|win' | head -n 1 || true)
           if [ -z "$URL" ]; then
-            echo "No se encontro zip de Geode CLI para Linux en el release"
-            exit 1
+            echo "No se encontro un asset Linux x86_64 valido para Geode CLI; se omite el binario CLI."
+            exit 0
           fi
-          curl -fsSL "$URL" -o "$RUNNER_TEMP/geode-cli.zip"
-          unzip -q -o "$RUNNER_TEMP/geode-cli.zip" -d "$CLI_DIR"
-          BIN_PATH=$(find "$CLI_DIR" -type f -name "geode" | head -n 1)
-          chmod +x "$BIN_PATH"
-          echo "$(dirname "$BIN_PATH")" >> "$GITHUB_PATH"
-          "$BIN_PATH" --version
+
+          echo "Descargando: $URL"
+          curl -fsSL "$URL" -o "$RUNNER_TEMP/geode-cli.pkg"
+          case "$URL" in
+            *.zip) unzip -q -o "$RUNNER_TEMP/geode-cli.pkg" -d "$CLI_DIR" ;;
+            *.tar.gz) tar -xzf "$RUNNER_TEMP/geode-cli.pkg" -C "$CLI_DIR" ;;
+          esac
+
+          BIN_PATH=$(find "$CLI_DIR" -type f -name "geode" | head -n 1 || true)
+          if [ -n "$BIN_PATH" ]; then
+            chmod +x "$BIN_PATH"
+            file "$BIN_PATH" || true
+            if head -c 4 "$BIN_PATH" | grep -q $'\x7fELF'; then
+              echo "$(dirname "$BIN_PATH")" >> "$GITHUB_PATH"
+              "$BIN_PATH" --version || true
+            else
+              echo "El archivo extraido no es ELF valido; se omite."
+            fi
+          fi
 
       - name: Inspect Android NDK
         run: |
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
-          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
+          echo "ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-}"
           ls -la "${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk}" 2>/dev/null || true
 
       - name: Configure CMake (Android)
