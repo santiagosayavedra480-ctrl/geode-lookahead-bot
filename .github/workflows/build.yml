@@ -1,39 +1,16 @@
-build-windows:
-    runs-on: windows-latest
+name: Geode Workflow Check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check-repo:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Geode CLI
-        shell: pwsh
+      - name: Verify project files
         run: |
-          $release = Invoke-RestMethod -Headers @{ "User-Agent" = "geode-ci" } "https://api.github.com/repos/geode-sdk/cli/releases/latest"
-          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
-          if (-not $asset) { throw "No se encontró asset de Windows para Geode CLI" }
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "geode-cli.zip"
-          $cliDir = "$env:RUNNER_TEMP\geode-cli"
-          Expand-Archive -Path "geode-cli.zip" -DestinationPath $cliDir -Force
-          $exe = Get-ChildItem -Path $cliDir -Recurse -Filter "geode.exe" | Select-Object -First 1
-          if (-not $exe) { throw "No se encontró geode.exe dentro del zip" }
-          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Append
-          Write-Host "CLI en: $($exe.Directory.FullName)"
-
-      - name: Setup Geode Profile, SDK & GEODE_SDK
-        shell: pwsh
-        run: |
-          $sdkDir = "$env:RUNNER_TEMP\geode-sdk"
-          New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
-          geode config setup --help
-          geode config setup
-          geode sdk install $sdkDir
-          "GEODE_SDK=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "GEODE_SDK=$sdkDir"
-
-      - name: Build Windows
-        shell: pwsh
-        run: |
-          geode build --platform win
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mod-windows
-          path: build/*.geode
+          ls -la
+          ls -la src
+          cat mod.json
