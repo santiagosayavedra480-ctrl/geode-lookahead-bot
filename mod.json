@@ -6,5 +6,6 @@
 	"version": "v0.1.0",
 	"id": "santiagosayavedra480.lookahead_bot",
 	"name": "LookaheadAutopilot",
-	"developer": "santiagosayavedra480"
+	"developer": "santiagosayavedra480",
+	"description": "Live lookahead autopilot mod for Geometry Dash."
 }
