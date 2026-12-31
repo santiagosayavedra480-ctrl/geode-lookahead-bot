@@ -20,34 +20,6 @@ jobs:
           fi
           echo "GEODE_SDK=$SDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Install Geode CLI (Linux)
-        run: |
-          CLI_DIR="$RUNNER_TEMP/geode-cli"
-          mkdir -p "$CLI_DIR"
-          URLS=$(curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/cli/releases/latest" \
-            | grep -oE 'https://[^"]*\.(zip|tar\.gz)' || true)
-
-          URL=$(echo "$URLS" | grep -iE 'linux' | grep -iE 'x86_64|amd64|64' | grep -vE 'arm|aarch64|mac|darwin|win' | head -n 1 || true)
-          if [ -z "$URL" ]; then
-            echo "No se encontro un asset Linux x86_64 valido para Geode CLI; se omite."
-            exit 0
-          fi
-
-          curl -fsSL "$URL" -o "$RUNNER_TEMP/geode-cli.pkg"
-          case "$URL" in
-            *.zip) unzip -q -o "$RUNNER_TEMP/geode-cli.pkg" -d "$CLI_DIR" ;;
-            *.tar.gz) tar -xzf "$RUNNER_TEMP/geode-cli.pkg" -C "$CLI_DIR" ;;
-          esac
-
-          BIN_PATH=$(find "$CLI_DIR" -type f -name "geode" | head -n 1 || true)
-          if [ -n "$BIN_PATH" ]; then
-            chmod +x "$BIN_PATH"
-            if head -c 4 "$BIN_PATH" | grep -q $'\x7fELF'; then
-              echo "$(dirname "$BIN_PATH")" >> "$GITHUB_PATH"
-              "$BIN_PATH" --version || true
-            fi
-          fi
-
       - name: Install Newer Android NDK (Clang 19+)
         run: |
           ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
@@ -74,6 +46,39 @@ jobs:
           NEW_NDK="$ANDROID_SDK_ROOT/ndk/$NDK_VER"
           echo "NEW_NDK_DIR=$NEW_NDK" >> "$GITHUB_ENV"
 
+      - name: Download Geode Loader Binaries (Android)
+        env:
+          GEODE_SDK: ${{ runner.temp }}/geode-sdk
+        run: |
+          API_JSON=$(curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/geode/releases/latest")
+          echo "$API_JSON" | grep -oE '"name": *"[^"]+"' || true
+
+          URL=$(echo "$API_JSON" \
+            | grep -oE 'https://[^"]*(android|arm64|aarch64)[^"]*\.(zip|tar\.gz|tar\.xz)' \
+            | head -n 1 || true)
+
+          if [ -z "$URL" ]; then
+            echo "No se encontro paquete de binarios Android en el release de geode-sdk/geode"
+            exit 1
+          fi
+
+          echo "Descargando binarios Android: $URL"
+          curl -fsSL "$URL" -o "$RUNNER_TEMP/geode-android-bins.pkg"
+
+          EXTRACT_DIR="$RUNNER_TEMP/geode-android-bins"
+          rm -rf "$EXTRACT_DIR"
+          mkdir -p "$EXTRACT_DIR"
+
+          case "$URL" in
+            *.zip) unzip -q -o "$RUNNER_TEMP/geode-android-bins.pkg" -d "$EXTRACT_DIR" ;;
+            *.tar.gz) tar -xzf "$RUNNER_TEMP/geode-android-bins.pkg" -C "$EXTRACT_DIR" ;;
+            *.tar.xz) tar -xJf "$RUNNER_TEMP/geode-android-bins.pkg" -C "$EXTRACT_DIR" ;;
+          esac
+
+          mkdir -p "$GEODE_SDK/bin"
+          cp -r "$EXTRACT_DIR"/* "$GEODE_SDK/bin/" 2>/dev/null || true
+          find "$GEODE_SDK/bin" -maxdepth 3 -ls || true
+
       - name: Configure CMake (Android)
         env:
           GEODE_SDK: ${{ runner.temp }}/geode-sdk
@@ -84,7 +89,6 @@ jobs:
           fi
           TOOLCHAIN="$NDK_DIR/build/cmake/android.toolchain.cmake"
           echo "Usando NDK: $NDK_DIR"
-          "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version | head -n 1 || true
           cmake -B build -S . \
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
             -DANDROID_ABI=arm64-v8a \
