@@ -85,11 +85,17 @@ jobs:
           git clone --depth 1 https://github.com/geode-sdk/geode.git "$GEODE_SDK"
           echo "GEODE_SDK=$GEODE_SDK" >> "$GITHUB_ENV"
 
-          # Intento de perfil no interactivo; si el CLI pide prompts, mostramos ayuda
-          printf '\n\n\n\n' | geode config setup || geode config setup --help || true
-          geode config set sdk-path "$GEODE_SDK" || true
-          geode profiles || true
+          echo "=== Ayuda de profile / config ==="
+          geode profile --help || true
+          geode config --help || true
 
+          # Intentar crear perfil si el CLI lo soporta sin romper por EOF
+          if ! geode profile list >/dev/null 2>&1; then
+            printf 'default\n%s\n%s\n' "$GEODE_SDK" "$ANDROID_NDK_ROOT" | geode config setup || true
+          fi
+
+          geode profile list || true
+          geode config set sdk-path "$GEODE_SDK" || true
           geode sdk install-binaries -p android64
 
       - name: Build Android64
