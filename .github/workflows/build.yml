@@ -24,21 +24,15 @@ jobs:
         run: |
           CLI_DIR="$RUNNER_TEMP/geode-cli"
           mkdir -p "$CLI_DIR"
-          ARCH=$(uname -m)
-          echo "Runner arch: $ARCH"
-
           URLS=$(curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/cli/releases/latest" \
             | grep -oE 'https://[^"]*\.(zip|tar\.gz)' || true)
-          echo "URLs encontradas:"
-          echo "$URLS"
 
           URL=$(echo "$URLS" | grep -iE 'linux' | grep -iE 'x86_64|amd64|64' | grep -vE 'arm|aarch64|mac|darwin|win' | head -n 1 || true)
           if [ -z "$URL" ]; then
-            echo "No se encontro un asset Linux x86_64 valido para Geode CLI; se omite el binario CLI."
+            echo "No se encontro un asset Linux x86_64 valido para Geode CLI; se omite."
             exit 0
           fi
 
-          echo "Descargando: $URL"
           curl -fsSL "$URL" -o "$RUNNER_TEMP/geode-cli.pkg"
           case "$URL" in
             *.zip) unzip -q -o "$RUNNER_TEMP/geode-cli.pkg" -d "$CLI_DIR" ;;
@@ -48,31 +42,49 @@ jobs:
           BIN_PATH=$(find "$CLI_DIR" -type f -name "geode" | head -n 1 || true)
           if [ -n "$BIN_PATH" ]; then
             chmod +x "$BIN_PATH"
-            file "$BIN_PATH" || true
             if head -c 4 "$BIN_PATH" | grep -q $'\x7fELF'; then
               echo "$(dirname "$BIN_PATH")" >> "$GITHUB_PATH"
               "$BIN_PATH" --version || true
-            else
-              echo "El archivo extraido no es ELF valido; se omite."
             fi
           fi
 
-      - name: Inspect Android NDK
+      - name: Install Newer Android NDK (Clang 19+)
         run: |
-          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
-          echo "ANDROID_NDK_ROOT=${ANDROID_NDK_ROOT:-}"
-          ls -la "${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk}" 2>/dev/null || true
+          ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "No se encontro sdkmanager en $ANDROID_SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+
+          NDK_PKG=$("$SDKMANAGER" --list 2>/dev/null \
+            | grep -oE 'ndk;(28|29|30)\.[0-9]+\.[0-9]+' \
+            | sort -V \
+            | tail -n 1 || true)
+
+          if [ -z "$NDK_PKG" ]; then
+            echo "No se encontro paquete NDK 28+ en sdkmanager"
+            exit 1
+          fi
+
+          echo "Instalando $NDK_PKG..."
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "$NDK_PKG"
+
+          NDK_VER="${NDK_PKG#ndk;}"
+          NEW_NDK="$ANDROID_SDK_ROOT/ndk/$NDK_VER"
+          echo "NEW_NDK_DIR=$NEW_NDK" >> "$GITHUB_ENV"
 
       - name: Configure CMake (Android)
         env:
           GEODE_SDK: ${{ runner.temp }}/geode-sdk
         run: |
-          NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-          if [ -z "$NDK_DIR" ] && [ -d "/usr/local/lib/android/sdk/ndk" ]; then
+          NDK_DIR="${NEW_NDK_DIR:-}"
+          if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
             NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n 1)
           fi
           TOOLCHAIN="$NDK_DIR/build/cmake/android.toolchain.cmake"
           echo "Usando NDK: $NDK_DIR"
+          "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version | head -n 1 || true
           cmake -B build -S . \
             -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
             -DANDROID_ABI=arm64-v8a \
