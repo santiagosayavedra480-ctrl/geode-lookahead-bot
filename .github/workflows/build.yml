@@ -26,6 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           CLI_DIR="$RUNNER_TEMP/geode-cli"
+          rm -rf "$CLI_DIR"
           mkdir -p "$CLI_DIR"
 
           API_JSON=$(curl -fsSL \
@@ -33,23 +34,37 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/geode-sdk/cli/releases/latest")
 
+          echo "Assets del CLI:"
+          echo "$API_JSON" | jq -r '.assets[].browser_download_url'
+
           CLI_URL=$(echo "$API_JSON" \
             | jq -r '.assets[].browser_download_url' \
-            | grep -iE 'linux.*(x86_64|amd64)|x86_64.*linux' \
+            | grep -iE 'linux' \
             | grep -ivE 'arm64|aarch64' \
-            | head -n 1)
+            | head -n 1 || true)
 
-          test -n "$CLI_URL"
+          if [ -z "$CLI_URL" ]; then
+            echo "ERROR: No se encontro asset Linux x86_64 en geode-sdk/cli"
+            exit 1
+          fi
+
+          echo "Descargando: $CLI_URL"
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$CLI_URL" -o "$RUNNER_TEMP/cli.pkg"
 
           case "$CLI_URL" in
             *.zip) unzip -q -o "$RUNNER_TEMP/cli.pkg" -d "$CLI_DIR" ;;
             *.tar.gz) tar -xzf "$RUNNER_TEMP/cli.pkg" -C "$CLI_DIR" ;;
             *.tar.xz) tar -xJf "$RUNNER_TEMP/cli.pkg" -C "$CLI_DIR" ;;
+            *) echo "Formato no soportado: $CLI_URL"; exit 1 ;;
           esac
 
-          CLI_BIN=$(find "$CLI_DIR" -type f -name "geode" | head -n 1)
-          test -n "$CLI_BIN"
+          CLI_BIN=$(find "$CLI_DIR" -type f -name "geode" | head -n 1 || true)
+          if [ -z "$CLI_BIN" ]; then
+            echo "ERROR: No se encontro el binario geode dentro del paquete"
+            find "$CLI_DIR" -maxdepth 3
+            exit 1
+          fi
+
           chmod +x "$CLI_BIN"
           echo "$(dirname "$CLI_BIN")" >> "$GITHUB_PATH"
           "$CLI_BIN" --version
