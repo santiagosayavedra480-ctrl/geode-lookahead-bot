@@ -14,7 +14,7 @@ if (NOT DEFINED ENV{GEODE_SDK})
     message(FATAL_ERROR "Define GEODE_SDK environment variable")
 endif()
 
-add_subdirectory($ENV{GEODE_SDK}${CMAKE_CURRENT_BINARY_DIR}/geode)
+add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 target_include_directories(${PROJECT_NAME} PRIVATE src)
 setup_geode_mod(${PROJECT_NAME})
