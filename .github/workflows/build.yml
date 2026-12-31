@@ -49,8 +49,27 @@ jobs:
       - name: Download Geode Loader Binaries (Android)
         env:
           GEODE_SDK: ${{ runner.temp }}/geode-sdk
+          GH_TOKEN: ${{ github.token }}
         run: |
-          API_JSON=$(curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/geode/releases/latest")
+          API_JSON=$(curl -fsSL \
+            -H "User-Agent: geode-ci" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/geode-sdk/geode/releases/latest" || true)
+
+          if [ -z "$API_JSON" ]; then
+            API_JSON=$(curl -fsSL \
+              -H "User-Agent: geode-ci" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/geode-sdk/geode/releases?per_page=5" || true)
+          fi
+
+          if [ -z "$API_JSON" ]; then
+            echo "GitHub API devolvio vacio o 403 incluso con GITHUB_TOKEN; no se pudieron descargar binarios."
+            exit 1
+          fi
+
           echo "$API_JSON" | grep -oE '"name": *"[^"]+"' || true
 
           URL=$(echo "$API_JSON" \
@@ -58,12 +77,12 @@ jobs:
             | head -n 1 || true)
 
           if [ -z "$URL" ]; then
-            echo "No se encontro paquete de binarios Android en el release de geode-sdk/geode"
+            echo "No se encontro paquete de binarios Android en los releases de geode-sdk/geode"
             exit 1
           fi
 
           echo "Descargando binarios Android: $URL"
-          curl -fsSL "$URL" -o "$RUNNER_TEMP/geode-android-bins.pkg"
+          curl -fsSL -H "User-Agent: geode-ci" "$URL" -o "$RUNNER_TEMP/geode-android-bins.pkg"
 
           EXTRACT_DIR="$RUNNER_TEMP/geode-android-bins"
           rm -rf "$EXTRACT_DIR"
