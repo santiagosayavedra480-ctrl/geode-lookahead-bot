@@ -26,17 +26,11 @@ jobs:
       - name: Install Geode SDK & set GEODE_SDK
         shell: pwsh
         run: |
-          geode sdk install --yes
-          $sdkPath = $env:GEODE_SDK
-          if (-not $sdkPath) {
-            $candidate = Get-ChildItem -Path "$env:USERPROFILE\.local\share\Geode\sdk", "$env:LOCALAPPDATA\Geode\sdk", "$env:RUNNER_TEMP" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($candidate) { $sdkPath = $candidate.FullName }
-          }
-          if (-not $sdkPath) {
-            throw "No se pudo detectar GEODE_SDK automáticamente; revisá la salida de geode sdk install."
-          }
-          "GEODE_SDK=$sdkPath" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "GEODE_SDK=$sdkPath"
+          $sdkDir = "$env:RUNNER_TEMP\geode-sdk"
+          New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+          geode sdk install $sdkDir
+          "GEODE_SDK=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "GEODE_SDK=$sdkDir"
 
       - name: Build Windows
         shell: pwsh
@@ -58,7 +52,7 @@ jobs:
           set -euo pipefail
           curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/cli/releases/latest" -o release.json
           python3 -c '
-          import json, sys
+          import json
           data = json.load(open("release.json"))
           assets = data.get("assets", [])
           url = ""
@@ -89,11 +83,9 @@ jobs:
       - name: Install Geode SDK & set GEODE_SDK
         run: |
           set -euo pipefail
-          geode sdk install --yes
-          SDK_DIR="${GEODE_SDK:-}"
-          if [ -z "$SDK_DIR" ]; then
-            SDK_DIR=$(find "$HOME" /tmp -maxdepth 4 -type d -name "sdk" 2>/dev/null | head -n 1 || true)
-          fi
+          SDK_DIR="/tmp/geode-sdk"
+          mkdir -p "$SDK_DIR"
+          geode sdk install "$SDK_DIR"
           echo "GEODE_SDK=${SDK_DIR}" >> "$GITHUB_ENV"
           geode build --platform android
 
