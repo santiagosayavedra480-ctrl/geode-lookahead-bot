@@ -21,7 +21,6 @@ jobs:
           }
           Add-Content -Path $env:GITHUB_ENV -Value "GEODE_SDK=$sdkDir"
           $env:GEODE_SDK = $sdkDir
-          Write-Host "GEODE_SDK=$env:GEODE_SDK"
 
       - name: Install Geode CLI
         shell: pwsh
@@ -39,20 +38,38 @@ jobs:
           $env:PATH = "$($exe.Directory.FullName);$env:PATH"
           geode --version
 
-      - name: Setup Geode Profile and SDK Binaries
+      - name: Inspect Geode CLI Commands
         shell: pwsh
         run: |
-          $profileDir = "$env:LOCALAPPDATA\Geode"
-          New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
-          $escapedSdk = $env:GEODE_SDK -replace '\\', '\\\\'
-          $configJson = '{"sdk":"' + $escapedSdk + '"}'
-          Set-Content -Path "$profileDir\config.json" -Value $configJson -Encoding utf8
-          geode sdk install-binaries
+          geode --help
+          geode sdk --help
+          geode config --help
+
+      - name: Setup Profile and Binaries
+        shell: pwsh
+        run: |
+          $gdDir = "$env:RUNNER_TEMP\gd"
+          New-Item -ItemType Directory -Force -Path $gdDir | Out-Null
+          $sdkDir = $env:GEODE_SDK
+
+          # Intenta crear/activar un perfil si la CLI soporta subcomando no interactivo
+          $cmds = @(
+            "geode config setup --help",
+            "geode profiles --help"
+          )
+          foreach ($c in $cmds) {
+            Write-Host "--- $c ---"
+            Invoke-Expression $c
+          }
+
+          # Si existe geode sdk install-binaries con ruta/argumentos, probamos sin colgar el runner
+          geode sdk install-binaries --help
 
       - name: Build Windows
         shell: pwsh
         run: |
-          geode build
+          cmake -B build -S . -G "Visual Studio 18 2026" -A x64 -DGEODE_SDK="$env:GEODE_SDK"
+          cmake --build build --config RelWithDebInfo
 
       - uses: actions/upload-artifact@v4
         if: always()
