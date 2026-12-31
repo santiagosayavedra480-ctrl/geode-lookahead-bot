@@ -1,10 +1,4 @@
-name: Build Geode Mod (Win + Android)
-
-on:
-  workflow_dispatch:
-
-jobs:
-  build-windows:
+build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,11 +17,13 @@ jobs:
           $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Append
           Write-Host "CLI en: $($exe.Directory.FullName)"
 
-      - name: Install Geode SDK & set GEODE_SDK
+      - name: Setup Geode Profile, SDK & GEODE_SDK
         shell: pwsh
         run: |
           $sdkDir = "$env:RUNNER_TEMP\geode-sdk"
           New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+          geode config setup --help
+          geode config setup
           geode sdk install $sdkDir
           "GEODE_SDK=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Append
           Write-Host "GEODE_SDK=$sdkDir"
@@ -40,56 +36,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: mod-windows
-          path: build/*.geode
-
-  build-android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Geode CLI
-        run: |
-          set -euo pipefail
-          curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/cli/releases/latest" -o release.json
-          python3 -c '
-          import json
-          data = json.load(open("release.json"))
-          assets = data.get("assets", [])
-          url = ""
-          for a in assets:
-              name = a.get("name", "").lower()
-              if ("linux" in name or "ubuntu" in name or "x86_64" in name) and (name.endswith(".tar.gz") or name.endswith(".tgz") or name.endswith(".zip")):
-                  url = a["browser_download_url"]
-                  break
-          print(url)
-          ' > url.txt
-          URL=$(cat url.txt)
-          test -n "$URL"
-          echo "Descargando: $URL"
-          if [[ "$URL" == *.zip ]]; then
-            curl -fsSL "$URL" -o geode-cli.zip
-            unzip -q geode-cli.zip -d /tmp/geode-cli
-          else
-            curl -fsSL "$URL" -o geode-cli.tar.gz
-            file geode-cli.tar.gz
-            mkdir -p /tmp/geode-cli
-            tar -xzf geode-cli.tar.gz -C /tmp/geode-cli
-          fi
-          CLI_BIN=$(find /tmp/geode-cli -name "geode" -type f | head -n 1)
-          test -n "$CLI_BIN"
-          chmod +x "$CLI_BIN"
-          dirname "$CLI_BIN" >> "$GITHUB_PATH"
-
-      - name: Install Geode SDK & set GEODE_SDK
-        run: |
-          set -euo pipefail
-          SDK_DIR="/tmp/geode-sdk"
-          mkdir -p "$SDK_DIR"
-          geode sdk install "$SDK_DIR"
-          echo "GEODE_SDK=${SDK_DIR}" >> "$GITHUB_ENV"
-          geode build --platform android
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mod-android
           path: build/*.geode
