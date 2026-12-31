@@ -1,16 +1,49 @@
-name: Geode Workflow Check
+name: Build Geode Mod
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main, principal ]
 
 jobs:
-  check-repo:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: geode-sdk/setup-geode@v1
+        with:
+          platform: win
+
+      - name: Build Windows (.geode)
+        run: geode build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lookahead-autopilot-windows
+          path: |
+            build/*.geode
+            build/**/*.geode
+
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-      - name: Verify project files
-        run: |
-          ls -la
-          ls -la src
-          cat mod.json
+      - uses: geode-sdk/setup-geode@v1
+        with:
+          platform: android
+
+      - name: Build Android (.geode)
+        run: geode build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lookahead-autopilot-android
+          path: |
+            build/*.geode
+            build/**/*.geode
