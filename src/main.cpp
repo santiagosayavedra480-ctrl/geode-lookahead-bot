@@ -1,7 +1,6 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayLayer.hpp>
-#include "VisionScanner.hpp"
-#include "AutopilotEngine.hpp"
+#include <cmath>
 
 using namespace geode::prelude;
 
@@ -10,9 +9,6 @@ namespace {
         if (!obj) {
             return false;
         }
-        // En bindings 2.2091 no existen YellowJumpOrb / BlueJumpOrb en GameObjectType;
-        // filtramos por IDs conocidos de orbes en GD (amarillo=142, azul=84, rosa=141, verde=1022, negro=1333)
-        // y mantenemos YellowJumpPad como respaldo seguro si el scanner lo clasifica ahí.
         switch (obj->m_objectID) {
             case 84:
             case 141:
@@ -28,24 +24,17 @@ namespace {
 
 class $modify(BotPlayLayer, PlayLayer) {
     struct Fields {
-        VisionScanner scanner;
-        AutopilotEngine engine;
         bool holdingJump = false;
         int holdTicks = 0;
     };
 
-    void pressJump() {
+    void setJumpButton(bool down) {
         auto* base = static_cast<GJBaseGameLayer*>(this);
-        base->pushButton(PlayerButton::Jump, true);
-        m_fields->holdingJump = true;
-        m_fields->holdTicks = 0;
-    }
-
-    void releaseJump() {
-        auto* base = static_cast<GJBaseGameLayer*>(this);
-        base->releaseButton(PlayerButton::Jump, true);
-        m_fields->holdingJump = false;
-        m_fields->holdTicks = 0;
+        base->handleButton(down, static_cast<int>(PlayerButton::Jump), true);
+        m_fields->holdingJump = down;
+        if (!down) {
+            m_fields->holdTicks = 0;
+        }
     }
 
     void postUpdate(float dt) {
@@ -54,33 +43,56 @@ class $modify(BotPlayLayer, PlayLayer) {
         auto* mod = Mod::get();
         if (!mod->getSettingValue<bool>("enabled")) {
             if (m_fields->holdingJump) {
-                releaseJump();
+                setJumpButton(false);
             }
+            return;
+        }
+
+        auto* player = m_player1;
+        if (!player) {
             return;
         }
 
         float lookaheadScale = static_cast<float>(
             mod->getSettingValue<double>("lookahead-scale")
         );
+        float horizonX = player->getPositionX() + (140.0f * lookaheadScale);
 
-        auto scanResult = m_fields->scanner.scan(this, lookaheadScale);
-
+        bool hazardAhead = false;
         bool orbAhead = false;
-        if (scanResult.nearestObject) {
-            orbAhead = isJumpOrbObject(scanResult.nearestObject);
-        }
 
-        auto decision = m_fields->engine.evaluate(this, scanResult, orbAhead);
+        if (m_objects) {
+            for (auto* obj : CCArrayExt<GameObject*>(m_objects)) {
+                if (!obj) {
+                    continue;
+                }
+                float dx = obj->getPositionX() - player->getPositionX();
+                if (dx < 0.0f || obj->getPositionX() > horizonX) {
+                    continue;
+                }
+                float dy = std::fabs(obj->getPositionY() - player->getPositionY());
+                if (dy > 90.0f) {
+                    continue;
+                }
 
-        if (m_fields->holdingJump) {
-            m_fields->holdTicks++;
-            if (!decision.holdJump || m_fields->holdTicks >= decision.maxHoldTicks) {
-                releaseJump();
+                if (isJumpOrbObject(obj)) {
+                    orbAhead = true;
+                } else if (obj->m_objectType == GameObjectType::Hazard ||
+                           obj->m_objectType == GameObjectType::Spike) {
+                    hazardAhead = true;
+                }
             }
         }
 
-        if (decision.shouldJump && !m_fields->holdingJump) {
-            pressJump();
+        if (m_fields->holdingJump) {
+            m_fields->holdTicks++;
+            if (m_fields->holdTicks >= 8 && !orbAhead) {
+                setJumpButton(false);
+            }
+        }
+
+        if ((hazardAhead || orbAhead) && !m_fields->holdingJump && player->m_isOnGround) {
+            setJumpButton(true);
         }
     }
 };
