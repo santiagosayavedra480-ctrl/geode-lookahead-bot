@@ -8,8 +8,22 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: geode-sdk/setup-geode@v1
-      - run: geode build --platform win
+
+      - name: Install Geode CLI
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod "https://api.github.com/repos/geode-sdk/cli/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like "*win*.zip" } | Select-Object -First 1
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "geode-cli.zip"
+          Expand-Archive -Path "geode-cli.zip" -DestinationPath "$env:RUNNER_TEMP\geode-cli" -Force
+          "$env:RUNNER_TEMP\geode-cli" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Setup & Build Windows
+        shell: pwsh
+        run: |
+          geode sdk install --yes
+          geode build --platform win
+
       - uses: actions/upload-artifact@v4
         with:
           name: mod-windows
@@ -19,8 +33,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: geode-sdk/setup-geode@v1
-      - run: geode build --platform android
+
+      - name: Install Geode CLI
+        run: |
+          curl -sSL "https://api.github.com/repos/geode-sdk/cli/releases/latest" \
+            | grep -o '"browser_download_url": "[^"]*linux[^"]*"' \
+            | head -n 1 \
+            | cut -d '"' -f 4 \
+            | xargs -I {} curl -sSL "{}" -o geode-cli.tar.gz
+          mkdir -p /tmp/geode-cli
+          tar -xf geode-cli.tar.gz -C /tmp/geode-cli
+          echo "/tmp/geode-cli" >> $GITHUB_PATH
+
+      - name: Setup & Build Android
+        run: |
+          geode sdk install --yes
+          geode build --platform android
+
       - uses: actions/upload-artifact@v4
         with:
           name: mod-android
