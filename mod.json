@@ -1,34 +1,10 @@
 {
-	"geode": "4.0.0",
+	"geode": "6.2.1",
 	"gd": {
-		"win": "*",
-		"android": "*"
+		"android": "2.2091"
 	},
 	"version": "v0.1.0",
 	"id": "santiagosayavedra480.lookahead_bot",
-	"name": "Lookahead Autopilot",
-	"developer": "santiagosayavedra480",
-	"description": "Piloto automático en vivo con ventana de visión por delante del jugador.",
-	"settings": {
-		"enabled": {
-			"name": "Auto-Play Live",
-			"description": "Activa el análisis de pantalla y clics en tiempo real.",
-			"type": "bool",
-			"default": false
-		},
-		"lookahead-scale": {
-			"name": "Alcance de visión (pantallas)",
-			"description": "Cuánto mira hacia adelante (0.5 = media pantalla, 1.0 = pantalla completa).",
-			"type": "float",
-			"default": 0.75,
-			"min": 0.25,
-			"max": 1.5
-		},
-		"safe-mode": {
-			"name": "Safe Mode",
-			"description": "Evita registrar récords oficiales mientras el bot está activo.",
-			"type": "bool",
-			"default": true
-		}
-	}
+	"name": "LookaheadAutopilot",
+	"developer": "santiagosayavedra480"
 }
