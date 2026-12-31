@@ -34,14 +34,18 @@ jobs:
             -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/geode-sdk/cli/releases/latest")
 
-          echo "Assets del CLI:"
-          echo "$API_JSON" | jq -r '.assets[].browser_download_url'
-
           CLI_URL=$(echo "$API_JSON" \
             | jq -r '.assets[].browser_download_url' \
-            | grep -iE 'linux' \
-            | grep -ivE 'arm64|aarch64' \
+            | grep -E 'linux(\.(zip|tar\.gz|tar\.xz))$' \
             | head -n 1 || true)
+
+          if [ -z "$CLI_URL" ]; then
+            CLI_URL=$(echo "$API_JSON" \
+              | jq -r '.assets[].browser_download_url' \
+              | grep -iE 'linux' \
+              | grep -ivE 'arm|aarch64|mac|darwin|win' \
+              | head -n 1 || true)
+          fi
 
           if [ -z "$CLI_URL" ]; then
             echo "ERROR: No se encontro asset Linux x86_64 en geode-sdk/cli"
@@ -66,6 +70,7 @@ jobs:
           fi
 
           chmod +x "$CLI_BIN"
+          file "$CLI_BIN" || true
           echo "$(dirname "$CLI_BIN")" >> "$GITHUB_PATH"
           "$CLI_BIN" --version
 
