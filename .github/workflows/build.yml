@@ -44,24 +44,35 @@ jobs:
         run: |
           $headers = @{ "User-Agent" = "geode-ci" }
           $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/geode-sdk/geode/releases/latest"
+          Write-Host "Tag del release: $($release.tag_name)"
+          Write-Host "Assets disponibles:"
+          $release.assets | ForEach-Object { Write-Host " - $($_.name)" }
+
           $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
           if (-not $asset) {
-            Write-Host "Assets disponibles:"
-            $release.assets | ForEach-Object { Write-Host $_.name }
             throw "No se encontro zip de binarios de Geode para Windows"
           }
+
           $zipPath = "$env:RUNNER_TEMP\geode-binaries.zip"
           Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath
-          $binDir = "$env:GEODE_SDK\bin"
+
+          $extractDir = "$env:RUNNER_TEMP\geode-binaries"
+          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+
+          Write-Host "Archivos extraidos (.lib / .dll / .pdb):"
+          Get-ChildItem -Path $extractDir -Recurse -Include *.lib,*.dll,*.pdb | Select-Object -First 40 FullName
+
+          $binDir = Join-Path $env:GEODE_SDK "bin"
           New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-          Expand-Archive -Path $zipPath -DestinationPath $binDir -Force
-          Get-ChildItem -Path $binDir -Recurse | Select-Object -First 25 FullName
+          Copy-Item -Path "$extractDir\*" -Destination $binDir -Recurse -Force
 
       - name: Build Windows
         shell: pwsh
         run: |
           if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
           cmake -B build -S . -G "Visual Studio 18 2026" -A x64 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGEODE_SDK="$env:GEODE_SDK"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --config RelWithDebInfo
 
       - uses: actions/upload-artifact@v4
