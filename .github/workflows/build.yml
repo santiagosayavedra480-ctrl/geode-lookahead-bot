@@ -1,17 +1,4 @@
-name: Build Geode Mod
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [ main, principal ]
-
-jobs:
-  build-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup GEODE_SDK
+- name: Setup GEODE_SDK
         shell: pwsh
         run: |
           if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
@@ -19,18 +6,5 @@ jobs:
           if (-not (Test-Path $sdkDir)) {
             git clone --depth 1 https://github.com/geode-sdk/geode.git $sdkDir
           }
-          "GEODE_SDK=$sdkDir" \vert{} Out-File -FilePath $env:GITHUB_ENV -Append
-          $env:GEODE_SDK =$sdkDir
-
-      - name: Install Geode CLI
-        shell: pwsh
-        run: |
-          $headers = @{ "User-Agent" = "geode-ci" }
-          $release = Invoke-RestMethod -Headers$headers "https://api.github.com/repos/geode-sdk/cli/releases/latest"
-          $asset = $release.assets \vert{} Where-Object {$_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
-          if (-not $asset) { throw "No se encontro asset de Windows para Geode CLI" }
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\geode-cli.zip"
-          $cliDir = "$env:RUNNER_TEMP\geode-cli"
-          Expand-Archive -Path "$env:RUNNER_TEMP\geode-cli.zip" -DestinationPath $cliDir -Force
-          $exe = Get-ChildItem -Path$cliDir -Recurse -Filter "geode.exe" | Select-Object -First 1
-          if (-not $exe) { throw
+          Add-Content -Path $env:GITHUB_ENV -Value "GEODE_SDK=$sdkDir"
+          $env:GEODE_SDK = $sdkDir
