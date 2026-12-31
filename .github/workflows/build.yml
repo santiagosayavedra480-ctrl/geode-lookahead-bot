@@ -57,44 +57,46 @@ jobs:
           rm -rf "$EXTRACT_DIR"
           mkdir -p "$EXTRACT_DIR"
 
-          DOWNLOADED=0
-          if command -v gh >/dev/null 2>&1; then
-            if gh release download --repo geode-sdk/geode --dir "$EXTRACT_DIR" --pattern "*android*" 2>/dev/null; then
-              DOWNLOADED=1
-            fi
-          fi
+          echo "=== Buscando releases en geode-sdk/geode ==="
+          RELEASES_JSON=$(curl -fsSL \
+            -H "User-Agent: geode-ci" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/geode-sdk/geode/releases?per_page=10" 2>/dev/null || true)
 
-          if [ "$DOWNLOADED" -eq 0 ]; then
-            API_JSON=$(curl -fsSL \
-              -H "User-Agent: geode-ci" \
-              -H "Accept: application/vnd.github+json" \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              "https://api.github.com/repos/geode-sdk/geode/releases/latest" 2>/dev/null || true)
+          echo "$RELEASES_JSON" | grep -oE '"(tag_name|name|browser_download_url)" *: *"[^"]+"' | head -n 60 || true
 
-            URL=$(echo "$API_JSON" \
-              | grep -oE 'https://[^"]*(android|arm64|aarch64)[^"]*\.(zip|tar\.gz|tar\.xz)' \
-              | head -n 1 || true)
+          URLS=$(echo "$RELEASES_JSON" \
+            | grep -oE 'https://[^"]*(android|arm64|aarch64|geode)[^"]*\.(zip|tar\.gz|tar\.xz|so|lib)' \
+            | sort -u || true)
 
-            if [ -n "$URL" ]; then
-              echo "Descargando: $URL"
-              curl -fsSL -H "User-Agent: geode-ci" "$URL" -o "$EXTRACT_DIR/bins.pkg"
-              case "$URL" in
-                *.zip) unzip -q -o "$EXTRACT_DIR/bins.pkg" -d "$EXTRACT_DIR/unpacked" ;;
-                *.tar.gz) tar -xzf "$EXTRACT_DIR/bins.pkg" -C "$EXTRACT_DIR/unpacked" ;;
-                *.tar.xz) tar -xJf "$EXTRACT_DIR/bins.pkg" -C "$EXTRACT_DIR/unpacked" ;;
-              esac
-              DOWNLOADED=1
-            fi
-          fi
+          for URL in $URLS; do
+            case "$URL" in
+              *android*|*arm64*|*aarch64*)
+                echo "Descargando asset: $URL"
+                FNAME="$EXTRACT_DIR/$(basename "$URL")"
+                curl -fsSL -H "User-Agent: geode-ci" "$URL" -o "$FNAME" || continue
+                case "$FNAME" in
+                  *.zip) unzip -q -o "$FNAME" -d "$EXTRACT_DIR/unpacked" || true ;;
+                  *.tar.gz) tar -xzf "$FNAME" -C "$EXTRACT_DIR/unpacked" || true ;;
+                  *.tar.xz) tar -xJf "$FNAME" -C "$EXTRACT_DIR/unpacked" || true ;;
+                esac
+                ;;
+            esac
+          done
 
-          echo "Contenido extraido:"
-          find "$EXTRACT_DIR" -maxdepth 4 -ls || true
+          echo "=== Archivos extraidos ==="
+          find "$EXTRACT_DIR" -maxdepth 5 -type f -ls || true
 
-          mkdir -p "$GEODE_SDK/bin" "$GEODE_SDK/lib"
-          find "$EXTRACT_DIR" -type f \( -name "*.so" -o -name "*.a" -o -name "*.dylib" \) -exec cp -v {} "$GEODE_SDK/bin/" \; -exec cp -v {} "$GEODE_SDK/lib/" \; || true
+          mkdir -p "$GEODE_SDK/bin" "$GEODE_SDK/bin/android" "$GEODE_SDK/lib" "$GEODE_SDK/lib/android"
+          find "$EXTRACT_DIR" -type f \( -name "*.so" -o -name "*.a" -o -name "*.dylib" -o -name "*.lib" \) \
+            -exec cp -v {} "$GEODE_SDK/bin/" \; \
+            -exec cp -v {} "$GEODE_SDK/bin/android/" \; \
+            -exec cp -v {} "$GEODE_SDK/lib/" \; \
+            -exec cp -v {} "$GEODE_SDK/lib/android/" \; || true
 
-          echo "Binarios en GEODE_SDK:"
-          find "$GEODE_SDK" -maxdepth 3 \( -name "*.so" -o -name "*.a" -o -name "*.lib" \) || true
+          echo "=== Binarios en GEODE_SDK ==="
+          find "$GEODE_SDK" -maxdepth 4 \( -name "*.so" -o -name "*.a" -o -name "*.lib" \) -ls || true
 
       - name: Configure CMake (Android)
         env:
