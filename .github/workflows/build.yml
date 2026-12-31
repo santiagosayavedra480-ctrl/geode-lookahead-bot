@@ -1,0 +1,27 @@
+name: Build Geode Mod (Win + Android)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: geode-sdk/setup-geode@v1
+      - run: geode build --platform win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-windows
+          path: build/*.geode
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: geode-sdk/setup-geode@v1
+      - run: geode build --platform android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mod-android
+          path: build/*.geode
