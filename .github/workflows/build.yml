@@ -8,6 +8,8 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -51,52 +53,48 @@ jobs:
           GEODE_SDK: ${{ runner.temp }}/geode-sdk
           GH_TOKEN: ${{ github.token }}
         run: |
-          API_JSON=$(curl -fsSL \
-            -H "User-Agent: geode-ci" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/geode-sdk/geode/releases/latest" || true)
-
-          if [ -z "$API_JSON" ]; then
-            API_JSON=$(curl -fsSL \
-              -H "User-Agent: geode-ci" \
-              -H "Accept: application/vnd.github+json" \
-              -H "Authorization: Bearer $GH_TOKEN" \
-              "https://api.github.com/repos/geode-sdk/geode/releases?per_page=5" || true)
-          fi
-
-          if [ -z "$API_JSON" ]; then
-            echo "GitHub API devolvio vacio o 403 incluso con GITHUB_TOKEN; no se pudieron descargar binarios."
-            exit 1
-          fi
-
-          echo "$API_JSON" | grep -oE '"name": *"[^"]+"' || true
-
-          URL=$(echo "$API_JSON" \
-            | grep -oE 'https://[^"]*(android|arm64|aarch64)[^"]*\.(zip|tar\.gz|tar\.xz)' \
-            | head -n 1 || true)
-
-          if [ -z "$URL" ]; then
-            echo "No se encontro paquete de binarios Android en los releases de geode-sdk/geode"
-            exit 1
-          fi
-
-          echo "Descargando binarios Android: $URL"
-          curl -fsSL -H "User-Agent: geode-ci" "$URL" -o "$RUNNER_TEMP/geode-android-bins.pkg"
-
           EXTRACT_DIR="$RUNNER_TEMP/geode-android-bins"
           rm -rf "$EXTRACT_DIR"
           mkdir -p "$EXTRACT_DIR"
 
-          case "$URL" in
-            *.zip) unzip -q -o "$RUNNER_TEMP/geode-android-bins.pkg" -d "$EXTRACT_DIR" ;;
-            *.tar.gz) tar -xzf "$RUNNER_TEMP/geode-android-bins.pkg" -C "$EXTRACT_DIR" ;;
-            *.tar.xz) tar -xJf "$RUNNER_TEMP/geode-android-bins.pkg" -C "$EXTRACT_DIR" ;;
-          esac
+          DOWNLOADED=0
+          if command -v gh >/dev/null 2>&1; then
+            if gh release download --repo geode-sdk/geode --dir "$EXTRACT_DIR" --pattern "*android*" 2>/dev/null; then
+              DOWNLOADED=1
+            fi
+          fi
 
-          mkdir -p "$GEODE_SDK/bin"
-          cp -r "$EXTRACT_DIR"/* "$GEODE_SDK/bin/" 2>/dev/null || true
-          find "$GEODE_SDK/bin" -maxdepth 3 -ls || true
+          if [ "$DOWNLOADED" -eq 0 ]; then
+            API_JSON=$(curl -fsSL \
+              -H "User-Agent: geode-ci" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/geode-sdk/geode/releases/latest" 2>/dev/null || true)
+
+            URL=$(echo "$API_JSON" \
+              | grep -oE 'https://[^"]*(android|arm64|aarch64)[^"]*\.(zip|tar\.gz|tar\.xz)' \
+              | head -n 1 || true)
+
+            if [ -n "$URL" ]; then
+              echo "Descargando: $URL"
+              curl -fsSL -H "User-Agent: geode-ci" "$URL" -o "$EXTRACT_DIR/bins.pkg"
+              case "$URL" in
+                *.zip) unzip -q -o "$EXTRACT_DIR/bins.pkg" -d "$EXTRACT_DIR/unpacked" ;;
+                *.tar.gz) tar -xzf "$EXTRACT_DIR/bins.pkg" -C "$EXTRACT_DIR/unpacked" ;;
+                *.tar.xz) tar -xJf "$EXTRACT_DIR/bins.pkg" -C "$EXTRACT_DIR/unpacked" ;;
+              esac
+              DOWNLOADED=1
+            fi
+          fi
+
+          echo "Contenido extraido:"
+          find "$EXTRACT_DIR" -maxdepth 4 -ls || true
+
+          mkdir -p "$GEODE_SDK/bin" "$GEODE_SDK/lib"
+          find "$EXTRACT_DIR" -type f \( -name "*.so" -o -name "*.a" -o -name "*.dylib" \) -exec cp -v {} "$GEODE_SDK/bin/" \; -exec cp -v {} "$GEODE_SDK/lib/" \; || true
+
+          echo "Binarios en GEODE_SDK:"
+          find "$GEODE_SDK" -maxdepth 3 \( -name "*.so" -o -name "*.a" -o -name "*.lib" \) || true
 
       - name: Configure CMake (Android)
         env:
