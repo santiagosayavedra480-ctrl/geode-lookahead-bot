@@ -1,4 +1,4 @@
-name: Build Geode Mod
+name: Build Geode Mod (Android)
 
 on:
   workflow_dispatch:
@@ -6,80 +6,69 @@ on:
     branches: [ main, principal ]
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build-android:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup GEODE_SDK
-        shell: pwsh
         run: |
-          if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
-          $sdkDir = "$env:RUNNER_TEMP\geode-sdk"
-          if (-not (Test-Path $sdkDir)) {
-            git clone --depth 1 https://github.com/geode-sdk/geode.git $sdkDir
-          }
-          Add-Content -Path $env:GITHUB_ENV -Value "GEODE_SDK=$sdkDir"
-          $env:GEODE_SDK = $sdkDir
-          Write-Host "GEODE_SDK=$env:GEODE_SDK"
+          rm -rf build
+          SDK_DIR="$RUNNER_TEMP/geode-sdk"
+          if [ ! -d "$SDK_DIR" ]; then
+            git clone --depth 1 https://github.com/geode-sdk/geode.git "$SDK_DIR"
+          fi
+          echo "GEODE_SDK=$SDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Install Geode CLI
-        shell: pwsh
+      - name: Install Geode CLI (Linux)
         run: |
-          $headers = @{ "User-Agent" = "geode-ci" }
-          $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/geode-sdk/cli/releases/latest"
-          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
-          if (-not $asset) { throw "No se encontro asset de Windows para Geode CLI" }
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\geode-cli.zip"
-          $cliDir = "$env:RUNNER_TEMP\geode-cli"
-          Expand-Archive -Path "$env:RUNNER_TEMP\geode-cli.zip" -DestinationPath $cliDir -Force
-          $exe = Get-ChildItem -Path $cliDir -Recurse -Filter "geode.exe" | Select-Object -First 1
-          if (-not $exe) { throw "No se encontro geode.exe" }
-          Add-Content -Path $env:GITHUB_PATH -Value $exe.Directory.FullName
-          $env:PATH = "$($exe.Directory.FullName);$env:PATH"
-          geode --version
+          CLI_DIR="$RUNNER_TEMP/geode-cli"
+          mkdir -p "$CLI_DIR"
+          URL=$(curl -fsSL -H "User-Agent: geode-ci" "https://api.github.com/repos/geode-sdk/cli/releases/latest" \
+            | grep -oE 'https://[^"]*(linux|ubuntu)[^"]*\.zip' | head -n 1)
+          if [ -z "$URL" ]; then
+            echo "No se encontro zip de Geode CLI para Linux en el release"
+            exit 1
+          fi
+          curl -fsSL "$URL" -o "$RUNNER_TEMP/geode-cli.zip"
+          unzip -q -o "$RUNNER_TEMP/geode-cli.zip" -d "$CLI_DIR"
+          BIN_PATH=$(find "$CLI_DIR" -type f -name "geode" | head -n 1)
+          chmod +x "$BIN_PATH"
+          echo "$(dirname "$BIN_PATH")" >> "$GITHUB_PATH"
+          "$BIN_PATH" --version
 
-      - name: Download Geode Loader Binaries
-        shell: pwsh
+      - name: Inspect Android NDK
         run: |
-          $headers = @{ "User-Agent" = "geode-ci" }
-          $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/geode-sdk/geode/releases/latest"
-          Write-Host "Tag del release: $($release.tag_name)"
-          Write-Host "Assets disponibles:"
-          $release.assets | ForEach-Object { Write-Host " - $($_.name)" }
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT"
+          ls -la "${ANDROID_NDK_HOME:-/usr/local/lib/android/sdk/ndk}" 2>/dev/null || true
 
-          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
-          if (-not $asset) {
-            throw "No se encontro zip de binarios de Geode para Windows"
-          }
-
-          $zipPath = "$env:RUNNER_TEMP\geode-binaries.zip"
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath
-
-          $extractDir = "$env:RUNNER_TEMP\geode-binaries"
-          if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
-          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
-
-          Write-Host "Archivos extraidos (.lib / .dll / .pdb):"
-          Get-ChildItem -Path $extractDir -Recurse -Include *.lib,*.dll,*.pdb | Select-Object -First 40 FullName
-
-          $binDir = Join-Path $env:GEODE_SDK "bin"
-          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-          Copy-Item -Path "$extractDir\*" -Destination $binDir -Recurse -Force
-
-      - name: Build Windows
-        shell: pwsh
+      - name: Configure CMake (Android)
+        env:
+          GEODE_SDK: ${{ runner.temp }}/geode-sdk
         run: |
-          if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
-          cmake -B build -S . -G "Visual Studio 18 2026" -A x64 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGEODE_SDK="$env:GEODE_SDK"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          if [ -z "$NDK_DIR" ] && [ -d "/usr/local/lib/android/sdk/ndk" ]; then
+            NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n 1)
+          fi
+          TOOLCHAIN="$NDK_DIR/build/cmake/android.toolchain.cmake"
+          echo "Usando NDK: $NDK_DIR"
+          cmake -B build -S . \
+            -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-23 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DGEODE_SDK="$GEODE_SDK"
+
+      - name: Build Android
+        run: |
           cmake --build build --config RelWithDebInfo
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lookahead-autopilot-windows
+          name: lookahead-autopilot-android
           path: |
             build/*.geode
             build/**/*.geode
-            build/RelWithDebInfo/*.geode
+            build/**/*.so
