@@ -21,6 +21,7 @@ jobs:
           }
           Add-Content -Path $env:GITHUB_ENV -Value "GEODE_SDK=$sdkDir"
           $env:GEODE_SDK = $sdkDir
+          Write-Host "GEODE_SDK=$env:GEODE_SDK"
 
       - name: Install Geode CLI
         shell: pwsh
@@ -38,37 +39,29 @@ jobs:
           $env:PATH = "$($exe.Directory.FullName);$env:PATH"
           geode --version
 
-      - name: Inspect Geode CLI Commands
+      - name: Download Geode Loader Binaries
         shell: pwsh
         run: |
-          geode --help
-          geode sdk --help
-          geode config --help
-
-      - name: Setup Profile and Binaries
-        shell: pwsh
-        run: |
-          $gdDir = "$env:RUNNER_TEMP\gd"
-          New-Item -ItemType Directory -Force -Path $gdDir | Out-Null
-          $sdkDir = $env:GEODE_SDK
-
-          # Intenta crear/activar un perfil si la CLI soporta subcomando no interactivo
-          $cmds = @(
-            "geode config setup --help",
-            "geode profiles --help"
-          )
-          foreach ($c in $cmds) {
-            Write-Host "--- $c ---"
-            Invoke-Expression $c
+          $headers = @{ "User-Agent" = "geode-ci" }
+          $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/geode-sdk/geode/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
+          if (-not $asset) {
+            Write-Host "Assets disponibles:"
+            $release.assets | ForEach-Object { Write-Host $_.name }
+            throw "No se encontro zip de binarios de Geode para Windows"
           }
-
-          # Si existe geode sdk install-binaries con ruta/argumentos, probamos sin colgar el runner
-          geode sdk install-binaries --help
+          $zipPath = "$env:RUNNER_TEMP\geode-binaries.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath
+          $binDir = "$env:GEODE_SDK\bin"
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+          Expand-Archive -Path $zipPath -DestinationPath $binDir -Force
+          Get-ChildItem -Path $binDir -Recurse | Select-Object -First 25 FullName
 
       - name: Build Windows
         shell: pwsh
         run: |
-          cmake -B build -S . -G "Visual Studio 18 2026" -A x64 -DGEODE_SDK="$env:GEODE_SDK"
+          if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
+          cmake -B build -S . -G "Visual Studio 18 2026" -A x64 -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGEODE_SDK="$env:GEODE_SDK"
           cmake --build build --config RelWithDebInfo
 
       - uses: actions/upload-artifact@v4
@@ -78,3 +71,4 @@ jobs:
           path: |
             build/*.geode
             build/**/*.geode
+            build/RelWithDebInfo/*.geode
