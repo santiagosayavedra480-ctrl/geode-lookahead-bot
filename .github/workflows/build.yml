@@ -47,30 +47,18 @@ jobs:
               | head -n 1 || true)
           fi
 
-          if [ -z "$CLI_URL" ]; then
-            echo "ERROR: No se encontro asset Linux x86_64 en geode-sdk/cli"
-            exit 1
-          fi
-
-          echo "Descargando: $CLI_URL"
+          test -n "$CLI_URL"
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$CLI_URL" -o "$RUNNER_TEMP/cli.pkg"
 
           case "$CLI_URL" in
             *.zip) unzip -q -o "$RUNNER_TEMP/cli.pkg" -d "$CLI_DIR" ;;
             *.tar.gz) tar -xzf "$RUNNER_TEMP/cli.pkg" -C "$CLI_DIR" ;;
             *.tar.xz) tar -xJf "$RUNNER_TEMP/cli.pkg" -C "$CLI_DIR" ;;
-            *) echo "Formato no soportado: $CLI_URL"; exit 1 ;;
+            *) exit 1 ;;
           esac
 
-          CLI_BIN=$(find "$CLI_DIR" -type f -name "geode" | head -n 1 || true)
-          if [ -z "$CLI_BIN" ]; then
-            echo "ERROR: No se encontro el binario geode dentro del paquete"
-            find "$CLI_DIR" -maxdepth 3
-            exit 1
-          fi
-
+          CLI_BIN=$(find "$CLI_DIR" -type f -name "geode" | head -n 1)
           chmod +x "$CLI_BIN"
-          file "$CLI_BIN" || true
           echo "$(dirname "$CLI_BIN")" >> "$GITHUB_PATH"
           "$CLI_BIN" --version
 
@@ -88,7 +76,7 @@ jobs:
           echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Setup SDK and binaries
+      - name: Setup Geode profile, SDK and binaries
         env:
           GEODE_SDK: ${{ runner.temp }}/geode-sdk
         run: |
@@ -96,7 +84,12 @@ jobs:
           rm -rf "$GEODE_SDK"
           git clone --depth 1 https://github.com/geode-sdk/geode.git "$GEODE_SDK"
           echo "GEODE_SDK=$GEODE_SDK" >> "$GITHUB_ENV"
+
+          # Intento de perfil no interactivo; si el CLI pide prompts, mostramos ayuda
+          printf '\n\n\n\n' | geode config setup || geode config setup --help || true
           geode config set sdk-path "$GEODE_SDK" || true
+          geode profiles || true
+
           geode sdk install-binaries -p android64
 
       - name: Build Android64
