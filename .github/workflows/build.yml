@@ -10,40 +10,35 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
-      - uses: geode-sdk/setup-geode@v1
-        with:
-          platform: win
+      - name: Install Geode CLI
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Headers @{ "User-Agent" = "geode-ci" } "https://api.github.com/repos/geode-sdk/cli/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
+          if (-not $asset) { throw "No se encontro asset de Windows para Geode CLI" }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "geode-cli.zip"
+          $cliDir = "$env:RUNNER_TEMP\geode-cli"
+          Expand-Archive -Path "geode-cli.zip" -DestinationPath $cliDir -Force
+          $exe = Get-ChildItem -Path $cliDir -Recurse -Filter "geode.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No se encontro geode.exe" }
+          $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Append
 
-      - name: Build Windows (.geode)
-        run: geode build
+      - name: Check Geode CLI
+        shell: pwsh
+        run: |
+          geode --version
+          geode sdk --help
+
+      - name: Build Windows
+        shell: pwsh
+        run: |
+          geode build
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: lookahead-autopilot-windows
-          path: |
-            build/*.geode
-            build/**/*.geode
-
-  build-android:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - uses: geode-sdk/setup-geode@v1
-        with:
-          platform: android
-
-      - name: Build Android (.geode)
-        run: geode build
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lookahead-autopilot-android
           path: |
             build/*.geode
             build/**/*.geode
