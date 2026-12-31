@@ -1,16 +1,22 @@
-name: Build LookaheadAutopilot (Android64)
+name: LookaheadAutopilot Android
 
 on:
   workflow_dispatch:
+  push:
+    branches: [principal]
 
 jobs:
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Install tools
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build unzip curl jq file
 
@@ -18,39 +24,67 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/geode-cli"
-          API_JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/geode-sdk/cli/releases/latest")
-          CLI_URL=$(echo "$API_JSON" | jq -r '.assets[].browser_download_url' | grep -iE 'linux.*(x86_64|amd64)|x86_64.*linux' | head -n 1)
+          set -euo pipefail
+          CLI_DIR="$RUNNER_TEMP/geode-cli"
+          mkdir -p "$CLI_DIR"
+
+          API_JSON=$(curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/geode-sdk/cli/releases/latest")
+
+          CLI_URL=$(echo "$API_JSON" \
+            | jq -r '.assets[].browser_download_url' \
+            | grep -iE 'linux.*(x86_64|amd64)|x86_64.*linux' \
+            | grep -ivE 'arm64|aarch64' \
+            | head -n 1)
+
+          test -n "$CLI_URL"
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$CLI_URL" -o "$RUNNER_TEMP/cli.pkg"
+
           case "$CLI_URL" in
-            *.zip) unzip -q -o "$RUNNER_TEMP/cli.pkg" -d "$RUNNER_TEMP/geode-cli" ;;
-            *.tar.gz) tar -xzf "$RUNNER_TEMP/cli.pkg" -C "$RUNNER_TEMP/geode-cli" ;;
+            *.zip) unzip -q -o "$RUNNER_TEMP/cli.pkg" -d "$CLI_DIR" ;;
+            *.tar.gz) tar -xzf "$RUNNER_TEMP/cli.pkg" -C "$CLI_DIR" ;;
+            *.tar.xz) tar -xJf "$RUNNER_TEMP/cli.pkg" -C "$CLI_DIR" ;;
           esac
-          CLI_BIN=$(find "$RUNNER_TEMP/geode-cli" -type f -name "geode" | head -n 1)
+
+          CLI_BIN=$(find "$CLI_DIR" -type f -name "geode" | head -n 1)
+          test -n "$CLI_BIN"
           chmod +x "$CLI_BIN"
           echo "$(dirname "$CLI_BIN")" >> "$GITHUB_PATH"
           "$CLI_BIN" --version
 
       - name: Setup NDK 30
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           NDK_DIR="$SDK_ROOT/ndk/30.0.16248370"
+
           if [ ! -d "$NDK_DIR" ]; then
             SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name "sdkmanager" -type f | sort -V | tail -n 1)
             yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "ndk;30.0.16248370"
           fi
-          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
 
-      - name: Setup SDK and build Android64
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Setup SDK and binaries
         env:
           GEODE_SDK: ${{ runner.temp }}/geode-sdk
         run: |
+          set -euo pipefail
           rm -rf "$GEODE_SDK"
           git clone --depth 1 https://github.com/geode-sdk/geode.git "$GEODE_SDK"
+          echo "GEODE_SDK=$GEODE_SDK" >> "$GITHUB_ENV"
+          geode config set sdk-path "$GEODE_SDK" || true
           geode sdk install-binaries -p android64
+
+      - name: Build Android64
+        run: |
+          set -euo pipefail
           geode build -p android64
 
-      - name: Upload artifact
+      - name: Upload .geode
         uses: actions/upload-artifact@v4
         if: always()
         with:
