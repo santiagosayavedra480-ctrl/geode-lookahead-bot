@@ -20,6 +20,21 @@ namespace {
                 return obj->m_objectType == GameObjectType::YellowJumpPad;
         }
     }
+
+    bool isHazardObject(GameObject* obj) {
+        if (!obj) {
+            return false;
+        }
+        switch (obj->m_objectID) {
+            case 8:
+            case 39:
+            case 103:
+            case 175:
+                return true;
+            default:
+                return obj->m_objectType == GameObjectType::Hazard;
+        }
+    }
 }
 
 class $modify(BotPlayLayer, PlayLayer) {
@@ -77,8 +92,7 @@ class $modify(BotPlayLayer, PlayLayer) {
 
                 if (isJumpOrbObject(obj)) {
                     orbAhead = true;
-                } else if (obj->m_objectType == GameObjectType::Hazard ||
-                           obj->m_objectType == GameObjectType::Spike) {
+                } else if (isHazardObject(obj)) {
                     hazardAhead = true;
                 }
             }
