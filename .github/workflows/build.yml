@@ -13,27 +13,39 @@ jobs:
 
       - name: Install Geode CLI
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $release = Invoke-RestMethod -Headers @{ "User-Agent" = "geode-ci" } "https://api.github.com/repos/geode-sdk/cli/releases/latest"
-          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.zip$" } | Select-Object -First 1
-          if (-not $asset) { throw "No se encontro asset de Windows para Geode CLI" }
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "geode-cli.zip"
+          $headers = @{ "User-Agent" = "geode-ci"; "Authorization" = "Bearer $env:GITHUB_TOKEN" }
+          $release = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/geode-sdk/cli/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -match "win" -and $_.name -match "\.(zip|7z)$" } | Select-Object -First 1
+          if (-not $asset) {
+            $release.assets.name | ForEach-Object { Write-Host "Asset: $_" }
+            throw "No se encontro zip de Geode CLI para Windows"
+          }
+          Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url -OutFile "$env:RUNNER_TEMP\geode-cli.zip"
           $cliDir = "$env:RUNNER_TEMP\geode-cli"
-          Expand-Archive -Path "geode-cli.zip" -DestinationPath $cliDir -Force
+          Expand-Archive -Path "$env:RUNNER_TEMP\geode-cli.zip" -DestinationPath $cliDir -Force
           $exe = Get-ChildItem -Path $cliDir -Recurse -Filter "geode.exe" | Select-Object -First 1
           if (-not $exe) { throw "No se encontro geode.exe" }
           $exe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Append
 
-      - name: Check Geode CLI
+      - name: Setup Geode SDK
         shell: pwsh
         run: |
+          if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
+          $sdkDir = "$env:RUNNER_TEMP\geode-sdk"
+          New-Item -ItemType Directory -Force -Path $sdkDir | Out-Null
+          "GEODE_SDK=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Append
           geode --version
-          geode sdk --help
+          geode sdk install --help
 
       - name: Build Windows
         shell: pwsh
+        env:
+          GEODE_SDK: ${{ runner.temp }}\geode-sdk
         run: |
-          geode build
+          geode build --platform win
 
       - uses: actions/upload-artifact@v4
         if: always()
